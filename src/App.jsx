@@ -1,7 +1,8 @@
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useEffect } from "react";
 
-const measurementId = import.meta.env.VITE_GA_MEASUREMENT_ID;
+const measurementId =
+  import.meta.env.VITE_GA_MEASUREMENT_ID || "G-VRPCLV3VX3";
 
 function ensureAnalytics() {
   if (!measurementId || typeof window === "undefined") {
