@@ -239,7 +239,8 @@ function RouteTracker() {
     trackEvent("page_view", {
       page_location: window.location.href,
       page_path: location.pathname,
-      page_title: pageTitle
+      page_title: pageTitle,
+      test_source: "loclshop_test"
     });
   }, [location]);
 
