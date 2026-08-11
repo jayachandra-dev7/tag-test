@@ -4,6 +4,63 @@ import { useEffect, useState } from "react";
 const measurementId =
   import.meta.env.VITE_GA_MEASUREMENT_ID || "G-VRPCLV3VX3";
 
+function limitValue(value) {
+  return value ? String(value).slice(0, 100) : undefined;
+}
+
+function getCollectionParams() {
+  if (typeof window === "undefined") {
+    return {};
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const referrer = document.referrer || "";
+  let referrerDomain = "";
+
+  try {
+    referrerDomain = referrer
+      ? new URL(referrer).hostname.replace(/^www\./, "")
+      : "";
+  } catch {
+    referrerDomain = "";
+  }
+
+  const segments = window.location.pathname.split("/").filter(Boolean);
+  const slug = segments[segments.length - 1] || "";
+
+  return {
+    referrer_domain: limitValue(referrerDomain) || "(none)",
+    referrer_path: limitValue(
+      referrer ? referrer.replace(/^https?:\/\/[^/]+/, "") : ""
+    ),
+    has_referrer: referrer ? "true" : "false",
+    landing_path: limitValue(window.location.pathname),
+    path_depth: segments.length,
+    slug_word_count: slug.split(/[-_]/).filter(Boolean).length,
+    ua_ai_hint: /OpenAI|Perplexity|Claude|Gemini|Copilot/i.test(
+      navigator.userAgent
+    )
+      ? "true"
+      : "false",
+    is_webview: /wv\)|FBAN|FBAV|Instagram|Line\//i.test(navigator.userAgent)
+      ? "true"
+      : "false",
+    ai_source_param: limitValue(
+      params.get("ai_source") || params.get("utm_source")
+    ),
+    lsp_id: limitValue(params.get("lsp_id")),
+    lsp_ad: limitValue(params.get("lsp_ad")),
+    lsp_campaign: limitValue(params.get("lsp_campaign")),
+    lsp_platform: limitValue(params.get("lsp_platform")),
+    gclid: limitValue(params.get("gclid")),
+    gbraid: limitValue(params.get("gbraid")),
+    wbraid: limitValue(params.get("wbraid")),
+    fbclid: limitValue(params.get("fbclid")),
+    msclkid: limitValue(params.get("msclkid")),
+    tag_version: "collect-1.0"
+  };
+}
+
 function ensureAnalytics() {
   if (!measurementId || typeof window === "undefined") {
     return;
@@ -30,7 +87,39 @@ function ensureAnalytics() {
   document.head.appendChild(script);
 
   window.gtag("js", new Date());
-  window.gtag("config", measurementId, { send_page_view: false });
+
+  if (!window.__sandboxConsentInitialized) {
+    window.gtag("consent", "default", {
+      ad_storage: "denied",
+      ad_user_data: "denied",
+      ad_personalization: "denied",
+      analytics_storage: "denied",
+      wait_for_update: 500
+    });
+    window.__sandboxConsentInitialized = true;
+  }
+
+  if (!window.__sandboxConfigInitialized) {
+    window.gtag("config", measurementId, {
+      send_page_view: false,
+      ...getCollectionParams()
+    });
+    window.__sandboxConfigInitialized = true;
+  }
+}
+
+function grantSandboxConsent() {
+  if (typeof window === "undefined" || !window.gtag || window.__sandboxConsentGranted) {
+    return;
+  }
+
+  window.gtag("consent", "update", {
+    ad_storage: "granted",
+    ad_user_data: "granted",
+    ad_personalization: "granted",
+    analytics_storage: "granted"
+  });
+  window.__sandboxConsentGranted = true;
 }
 
 function trackEvent(eventName, params = {}) {
@@ -62,7 +151,9 @@ const bigQueryEndpoints = {
   exportStatus: (projectId, datasetId) =>
     `/api/bigquery/projects/${projectId}/datasets/${datasetId}/ga4-export-status`,
   queryPreview: (projectId, datasetId) =>
-    `/api/bigquery/projects/${projectId}/datasets/${datasetId}/query-preview`
+    `/api/bigquery/projects/${projectId}/datasets/${datasetId}/query-preview`,
+  testSourceQuery: (projectId, datasetId) =>
+    `/api/bigquery/projects/${projectId}/datasets/${datasetId}/test-source-query`
 };
 
 const trackedEventNames = [
@@ -109,10 +200,12 @@ function HomePage() {
     <main className="page-grid">
       <section className="card hero-card">
         <p className="eyebrow">Route 1</p>
-        <h2>Test pageviews and CTA clicks</h2>
+        <h2>MOI attribution sandbox</h2>
         <p className="body-copy">
-          Use this page to confirm the GA4 config loads and route-based pageview
-          events fire correctly in a React single-page app.
+          This sandbox now mirrors the MOI collection flow: one GA4 tag using
+          measurement ID <strong>{measurementId}</strong>, attribution
+          parameters on the config call, and a test `page_view` signal carrying
+          `test_source=loclshop_test`.
         </p>
         <div className="actions">
           <button
@@ -143,11 +236,12 @@ function HomePage() {
       </section>
 
       <section className="card">
-        <p className="eyebrow">Suggested checks</p>
+        <p className="eyebrow">Validation sequence</p>
         <ul className="checklist">
-          <li>`page_view` on initial load</li>
-          <li>`select_promo` from the hero CTA</li>
-          <li>`generate_lead` from the secondary button</li>
+          <li>Check GA4 DebugView immediately for `page_view` plus MOI parameters.</li>
+          <li>Create custom dimensions in GA4 before production; reporting is not retroactive.</li>
+          <li>Expect custom definitions in GA4 reporting after roughly 24 hours.</li>
+          <li>Expect BigQuery export rows after roughly 24 to 48 hours once the link is active.</li>
         </ul>
       </section>
     </main>
@@ -431,6 +525,15 @@ function GA4ConnectionTestPage() {
       </section>
 
       <section className="card">
+        <p className="eyebrow">GA4 validation notes</p>
+        <div className="checklist-block">
+          <p>DebugView should show `page_view` and `test_source` immediately.</p>
+          <p>Custom dimensions only become reportable after they are created in GA4 UI.</p>
+          <p>Those definitions are not retroactive, so create them before going live.</p>
+        </div>
+      </section>
+
+      <section className="card">
         <p className="eyebrow">Events found</p>
         {isLoadingCounts ? <p className="body-copy">Loading event counts...</p> : null}
 
@@ -466,12 +569,16 @@ function BigQueryConnectionTestPage() {
   const [previewRows, setPreviewRows] = useState([]);
   const [previewQuery, setPreviewQuery] = useState("");
   const [previewTableId, setPreviewTableId] = useState("");
+  const [testSourceRows, setTestSourceRows] = useState([]);
+  const [testSourceQuery, setTestSourceQuery] = useState("");
+  const [testSourceMessage, setTestSourceMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoadingProjects, setIsLoadingProjects] = useState(false);
   const [isLoadingDatasets, setIsLoadingDatasets] = useState(false);
   const [isCheckingDataset, setIsCheckingDataset] = useState(false);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+  const [isLoadingTestSource, setIsLoadingTestSource] = useState(false);
 
   useEffect(() => {
     checkSession();
@@ -529,6 +636,9 @@ function BigQueryConnectionTestPage() {
     setPreviewRows([]);
     setPreviewQuery("");
     setPreviewTableId("");
+    setTestSourceRows([]);
+    setTestSourceQuery("");
+    setTestSourceMessage("");
 
     try {
       const data = await fetchJson(bigQueryEndpoints.datasets(projectId));
@@ -557,6 +667,9 @@ function BigQueryConnectionTestPage() {
     setPreviewRows([]);
     setPreviewQuery("");
     setPreviewTableId("");
+    setTestSourceRows([]);
+    setTestSourceQuery("");
+    setTestSourceMessage("");
 
     try {
       const data = await fetchJson(bigQueryEndpoints.exportStatus(projectId, datasetId));
@@ -602,6 +715,44 @@ function BigQueryConnectionTestPage() {
     }
   }
 
+  async function loadTestSourceQuery() {
+    if (!selectedProjectId || !selectedDatasetId) {
+      return;
+    }
+
+    setIsLoadingTestSource(true);
+    setErrorMessage("");
+    setTestSourceMessage("");
+
+    try {
+      const data = await fetchJson(
+        bigQueryEndpoints.testSourceQuery(selectedProjectId, selectedDatasetId),
+        { method: "POST" }
+      );
+      const rows = Array.isArray(data.rows) ? data.rows : [];
+
+      setTestSourceRows(rows);
+      setTestSourceQuery(data.query || "");
+
+      if (rows.length === 0) {
+        setTestSourceMessage("No page_view rows were returned from the selected dataset.");
+      } else if (rows.every((row) => !row.test_source)) {
+        setTestSourceMessage(
+          "Rows were found, but `test_source` is null on all returned page_view events."
+        );
+      } else {
+        setTestSourceMessage("`test_source` values were found in recent page_view events.");
+      }
+    } catch (error) {
+      setErrorMessage(error.message);
+      setTestSourceRows([]);
+      setTestSourceQuery("");
+      setTestSourceMessage("");
+    } finally {
+      setIsLoadingTestSource(false);
+    }
+  }
+
   function handleConnect() {
     window.location.assign(bigQueryEndpoints.oauthStart);
   }
@@ -619,6 +770,9 @@ function BigQueryConnectionTestPage() {
       setPreviewRows([]);
       setPreviewQuery("");
       setPreviewTableId("");
+      setTestSourceRows([]);
+      setTestSourceQuery("");
+      setTestSourceMessage("");
       setStatusMessage("");
     }
   }
@@ -634,6 +788,9 @@ function BigQueryConnectionTestPage() {
       setPreviewRows([]);
       setPreviewQuery("");
       setPreviewTableId("");
+      setTestSourceRows([]);
+      setTestSourceQuery("");
+      setTestSourceMessage("");
       setStatusMessage("");
     }
   }
@@ -672,6 +829,17 @@ function BigQueryConnectionTestPage() {
           <p>{selectedDatasetId ? "✓" : "○"} Dataset access</p>
           <p>{ga4Tables.length > 0 ? "✓" : "○"} GA4 export detection</p>
           <p>{previewRows.length > 0 ? "✓" : "○"} Preview query</p>
+        </div>
+      </section>
+
+      <section className="card">
+        <p className="eyebrow">Export behavior</p>
+        <div className="checklist-block">
+          <p>`analytics_&lt;property_id&gt;` is one dataset per linked GA4 property.</p>
+          <p>`events_intraday_YYYYMMDD` is the streaming table for the current day.</p>
+          <p>`events_YYYYMMDD` is the stable daily export table.</p>
+          <p>Streaming appends into the same intraday table throughout the day, not a new table per event.</p>
+          <p>The intraday table is removed after the daily table is finalized.</p>
         </div>
       </section>
 
@@ -739,6 +907,15 @@ function BigQueryConnectionTestPage() {
         >
           {isLoadingPreview ? "Loading Preview..." : "View BigQuery Preview"}
         </button>
+
+        <button
+          className="button button-secondary"
+          type="button"
+          onClick={loadTestSourceQuery}
+          disabled={!selectedProjectId || !selectedDatasetId || isLoadingTestSource}
+        >
+          {isLoadingTestSource ? "Running test_source Query..." : "Run test_source Query"}
+        </button>
       </section>
 
       <section className="card">
@@ -780,6 +957,42 @@ function BigQueryConnectionTestPage() {
           )}
         </div>
       </section>
+
+      <section className="card">
+        <p className="eyebrow">test_source query</p>
+        {testSourceQuery ? <pre className="query-block">{testSourceQuery}</pre> : null}
+        {testSourceMessage ? <p className="body-copy">{testSourceMessage}</p> : null}
+
+        <div className="preview-grid">
+          {testSourceRows.length > 0 ? (
+            testSourceRows.map((row, index) => (
+              <div key={`${row.event_timestamp}-${index}-test-source`} className="preview-card">
+                <p>
+                  <span>event_date</span>
+                  {row.event_date || "-"}
+                </p>
+                <p>
+                  <span>event_name</span>
+                  {row.event_name || "-"}
+                </p>
+                <p>
+                  <span>manual_source</span>
+                  {row.manual_source || "-"}
+                </p>
+                <p>
+                  <span>test_source</span>
+                  {row.test_source || "-"}
+                </p>
+              </div>
+            ))
+          ) : (
+            <p className="body-copy">
+              Run the preset query to verify whether `test_source` exists in
+              recent `page_view` rows from the selected GA4 export dataset.
+            </p>
+          )}
+        </div>
+      </section>
     </main>
   );
 }
@@ -795,6 +1008,7 @@ function RouteTracker() {
 
     document.title = pageTitle;
     ensureAnalytics();
+    grantSandboxConsent();
     trackEvent("page_view", {
       page_location: window.location.href,
       page_path: location.pathname,

@@ -454,6 +454,77 @@ app.post(
   }
 );
 
+app.post(
+  "/api/bigquery/projects/:projectId/datasets/:datasetId/test-source-query",
+  async (req, res, next) => {
+    try {
+      const bigquery = google.bigquery({
+        version: "v2",
+        auth: getBigQueryAuthenticatedClient(req)
+      });
+      const projectId = String(req.params.projectId);
+      const datasetId = String(req.params.datasetId);
+      const tablesResponse = await bigquery.tables.list({
+        projectId,
+        datasetId
+      });
+      const ga4Tables =
+        tablesResponse.data.tables
+          ?.map((table) => table.tableReference?.tableId || "")
+          .filter((tableId) => /^events(_intraday)?_\d+/.test(tableId)) || [];
+
+      if (ga4Tables.length === 0) {
+        const error = new Error("No GA4 export tables found in the selected dataset.");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const query = [
+        "SELECT",
+        "  event_date,",
+        "  event_timestamp,",
+        "  event_name,",
+        "  collected_traffic_source.manual_source AS manual_source,",
+        "  (",
+        "    SELECT value.string_value",
+        "    FROM UNNEST(event_params)",
+        "    WHERE key = 'test_source'",
+        "  ) AS test_source",
+        `FROM \`${projectId}.${datasetId}.events_*\``,
+        "WHERE event_name = 'page_view'",
+        "ORDER BY event_timestamp DESC",
+        "LIMIT 100"
+      ].join("\n");
+
+      const response = await bigquery.jobs.query({
+        projectId,
+        requestBody: {
+          query,
+          useLegacySql: false,
+          maxResults: 100
+        }
+      });
+
+      const fieldNames =
+        response.data.schema?.fields?.map((field) => field.name) || [];
+      const rows =
+        response.data.rows?.map((row) =>
+          Object.fromEntries(
+            fieldNames.map((fieldName, index) => [fieldName, row.f?.[index]?.v ?? null])
+          )
+        ) || [];
+
+      res.json({
+        query,
+        rowCount: rows.length,
+        rows
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 app.post("/api/google-analytics/logout", (req, res) => {
   req.session.destroy(() => {
     res.status(204).end();

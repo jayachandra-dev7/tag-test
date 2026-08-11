@@ -13,15 +13,18 @@ The site now loads GA4 with measurement ID `G-VRPCLV3VX3` by default. If you wan
 
 ## GA4 OAuth Test
 
-The `/ga4-connection-test` page now expects a local backend in this repo.
+The sandbox now supports both local Express-backed testing and deployed Vercel
+API route testing.
 
-Required Google Cloud OAuth redirect URI:
+Required Google Cloud OAuth redirect URIs for the deployed sandbox:
 
-`http://localhost:3001/api/google-analytics/oauth/callback`
+- `https://tag-test-sandy.vercel.app/api/google-analytics/oauth/callback`
+- `https://tag-test-sandy.vercel.app/api/bigquery/oauth/callback`
 
-For the separate BigQuery connection flow, also add:
+If you also test locally, register:
 
-`http://localhost:3001/api/bigquery/oauth/callback`
+- `http://127.0.0.1:8000/api/google-analytics/oauth/callback`
+- `http://127.0.0.1:8000/api/bigquery/oauth/callback`
 
 Backend endpoints:
 
@@ -38,6 +41,26 @@ Backend endpoints:
 - `GET /api/bigquery/projects/:projectId/datasets/:datasetId/tables`
 - `GET /api/bigquery/projects/:projectId/datasets/:datasetId/ga4-export-status`
 - `POST /api/bigquery/projects/:projectId/datasets/:datasetId/query-preview`
+- `POST /api/bigquery/projects/:projectId/datasets/:datasetId/test-source-query`
+
+## MOI Attribution Validation
+
+The client-side tag now sends the attribution parameters described in the MOI
+attribution document on the GA4 config call while preserving the sandbox test
+signal `test_source=loclshop_test` on the `page_view` event.
+
+Manual setup still required outside code:
+
+- Create the event-scoped custom dimensions in GA4 UI
+- Create the `path_depth` custom metric in GA4 UI
+- Link GA4 to BigQuery with both Daily and Streaming export enabled
+
+BigQuery export behavior to expect:
+
+- `analytics_<property_id>` is one dataset per property
+- `events_intraday_YYYYMMDD` receives streaming updates throughout the day
+- `events_YYYYMMDD` is the stable daily export table
+- The intraday table is removed after the daily table is finalized
 
 ## What to test
 
