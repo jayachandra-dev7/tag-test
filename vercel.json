@@ -1,19 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/pricing",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/contact",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/ga4-connection-test",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/bigquery-connection-test",
+      "source": "/((?!api/|js/|css/|assets/).*)",
       "destination": "/index.html"
     }
   ]
